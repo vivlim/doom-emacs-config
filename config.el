@@ -137,6 +137,17 @@
 
 (setq +dashboard-ascii-banner-fn #'viv-banner-ascii)
 
+;; M-o jump between other windows.
+(keymap-global-set "M-o" #'other-window)
+
+;; in info buffers, don't evil mode
+(after! info
+  (evil-set-initial-state 'Info-mode 'emacs))
+
+(setq which-key-sort-order #'which-key-local-then-key-order)
+
+(setq ghostel-tramp-shell-integration t)
+
 ;; project commands
 
 (defvar-local viv/project-commands nil
