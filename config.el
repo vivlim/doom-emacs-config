@@ -167,3 +167,69 @@
 (map! :leader
       :prefix "p"
       :desc "Run viv project command" "v" #'viv/run-project-command)
+
+
+;; begin: custom buttons in some files
+;;;  to iterate: M-x eval region all this, then M-x revert-buffer in target
+;;;  to edit in buffer: run M-: and evaluate (set-text-properties (line-beginning-position) (line-end-position) nil)).
+(defvar my/command-button-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map button-map)
+    (define-key map (kbd "TAB") #'my/command-button-toggle)
+    (define-key map (kbd "<tab>") #'my/command-button-toggle)
+    map)
+  "Keymap for command buttons, allowing TAB to toggle expansion.")
+
+(defun my/command-button--execute (_btn)
+  "Refresh line boundaries, re-parse the button at point, and run it."
+  (my/command-button--parse-region (line-beginning-position) (line-end-position))
+  (when-let ((btn (button-at (point))))
+    (let ((text (buffer-substring-no-properties (button-start btn) (button-end btn))))
+      (when (string-match "\\[BTN:\\([^|\n]+\\)|\\([^]\n]+?\\)\\(?:||\\([^]\n]+\\)\\)?\\]" text)
+        (let* ((cmd (match-string 2 text))
+               (dir (match-string 3 text))
+               (default-directory (or dir default-directory)))
+          (ghostel-shell-command cmd))))))
+
+(defun my/command-button--parse-region (beg end)
+  "Find and buttonize [BTN:...] tags between BEG and END."
+  (with-silent-modifications
+    (remove-text-properties beg end
+                            '(button nil category nil face nil mouse-face nil
+                              keymap nil action nil follow-link nil rear-nonsticky nil
+                              display nil my-label nil))
+    (save-excursion
+      (goto-char beg)
+      (while (re-search-forward "\\[BTN:\\([^|\n]+\\)|\\([^]\n]+?\\)\\(?:||\\([^]\n]+\\)\\)?\\]" end t)
+        (let ((disp (concat "[" (match-string 1) "]")))
+          (make-text-button (match-beginning 0) (match-end 0)
+                            'display disp
+                            'my-label disp
+                            'keymap my/command-button-map
+                            'action #'my/command-button--execute
+                            'follow-link t
+                            'rear-nonsticky t))))))
+
+(defun my/command-button-toggle ()
+  "Expand the button under point, or re-parse and collapse the line."
+  (interactive)
+  (let ((btn (button-at (point))))
+    (if (and btn (get-text-property (button-start btn) 'display))
+        ;; Currently collapsed -> expand to raw editable text
+        (with-silent-modifications
+          (remove-text-properties (button-start btn) (button-end btn) '(display nil)))
+      ;; Currently expanded -> re-parse the whole line so edits & new boundaries apply
+      (my/command-button--parse-region (line-beginning-position) (line-end-position)))))
+
+(defun my/command-buttonize ()
+  "Turn [BTN:Label|Command||Optional-TRAMP-Path] tags into interactive buttons."
+  (interactive)
+  (my/command-button--parse-region (point-min) (point-max))
+  (add-hook 'after-save-hook #'my/command-buttonize nil t))
+
+
+;; enable in yaml docs
+(add-hook 'yaml-mode-hook #'my/command-buttonize)
+(add-hook 'yaml-ts-mode-hook #'my/command-buttonize)
+
+;; end: custom buttons in some files.
